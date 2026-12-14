@@ -13,9 +13,8 @@ This repository contains the **Repower VPN 1.5.0** Android source, build helpers
 [![Telegram channel](https://img.shields.io/badge/Telegram-Join%20channel-26A5E4?logo=telegram&logoColor=white)](https://t.me/repowervpn)
 
 <p align="center">
-  <img src="docs/images/app-preview.png" alt="Repower VPN app preview; the example server address is obscured" width="360">
+  <img width="360" height="800" alt="5834467627579937541" src="https://github.com/user-attachments/assets/9401eb57-a048-4e2d-931e-2c3afc239638" />
 </p>
-<p align="center"><em>App preview — illustrative image; the displayed server address has been obscured.</em></p>
 
 **Guides:** [Install](docs/INSTALLATION.md) · [Privacy and permissions](docs/PRIVACY.md) · [Roadmap](docs/ROADMAP.md) · [Licensing](docs/LICENSING.md)
 
@@ -56,3 +55,4 @@ See the **[Repower VPN 1.5.0 — Redesign & Stable](https://github.com/RepowerVP
 
 ```text
 Repower-1.5.0-universal.apk SHA-256: 9704E75753F50DD524213C5DF4BF3BB56D29FA3415E1C808812F70A576A9FB6B
+```
