@@ -1,29 +1,27 @@
 # In-app update releases
 
-The rebuilt v1.3.0 app (`versionCode` 11) checks the latest GitHub Release when the user taps **Check for updates**. A release must include its full signed APK and `update-manifest.json`; it may also include one or more `.rpd` delta assets. The updater downloads a delta only when both the installed version code and the SHA-256 of the installed base APK match the manifest. It reconstructs the complete APK locally, then verifies its package name, version, SHA-256, and signing certificate against the installed app before invoking Android's installer.
+Builds 1.4–1.8 already include the native updater behind the WebView settings page. In 1.9.0 (`versionCode` 190) the Compose settings screen calls the same `DeltaUpdateManager` directly: **Check for updates** fetches `updates/release-manifest.json`, shows whether a delta or full APK will be downloaded, displays progress, requests Android's unknown-sources permission when needed, and hands the verified APK to `PackageInstaller`.
 
-Android installs complete APK packages, not individual changed files. Delta updates reduce network transfer, but they still reconstruct and install the full APK locally. Android requires the user to allow app installs from Repower VPN and confirm the installation. If the manifest or a compatible delta is unavailable, the updater uses the full APK fallback.
+The updater prefers the canonical `RepowerVPN/RepowerVPN` raw manifest, then the legacy `smartlmgpt-create/RepowerVPN` raw path, then the GitHub Releases API fallback. A delta is used only when BOTH the installed `versionCode` and the exact SHA-256 of the installed base APK match a manifest entry. The reconstructed APK is checked for package name, version code/name, SHA-256, and the installed app's signing certificate before installation. If no compatible delta exists, or delta download/apply fails, the verified full APK is downloaded instead.
 
-## Publishing a future release
+Android installs complete APK packages, not changed files. Delta updates only reduce download size; the full APK is still reconstructed locally. The user must allow installs from Repower VPN and confirm Android's installation dialog.
 
-1. Increase both `versionName` and `versionCode` in `app/AndroidManifest.xml`. Build and sign the APK with the same signing certificate used by the installed version.
-2. Keep the exact signed APK that users installed as the delta base. A re-signed or rebuilt APK is not an interchangeable base even if its version number is identical.
-3. Generate assets for an update from v1.3.0 (`versionCode` 11) to v1.4.0 (`versionCode` 12):
+## Publishing the 1.9.0 update
 
-   ```sh
-   python scripts/create_delta_release.py \
-     --base-apk path/to/exact-installed-1.3.0.apk \
-     --target-apk path/to/RepowerVpn-1.4.0.apk \
-     --from-version-code 11 \
-     --version-name 1.4.0 \
-     --version-code 12 \
-     --output-dir path/to/release-assets
-   ```
+The files currently prepared for v1.9.0 live under `updates/releases/v1.9.0/`, with the aggregate manifest at `updates/release-manifest.json` and a copy at `updates/releases/v1.9.0/update-manifest.json`.
 
-4. Run `python scripts/test_delta_patch.py` and verify the target APK's signature, package, and version before publishing.
-5. Upload the target full APK and the generated `update-manifest.json` to the GitHub Release. If the script includes a patch in the manifest, also upload that named `.rpd` file. Always upload the full APK so users without a matching base can still update.
+1. Build and sign the APK with the same certificate as the installed app:
+   `pwsh -ExecutionPolicy Bypass -File .\scripts\Build-Repower-1.9.0-National.ps1 -SkipInstall`
+2. Repack and re-sign the universal update target:
+   `pwsh -ExecutionPolicy Bypass -File .\scripts\Build-Repower-1.9.0-UpdateApk.ps1`
+   The script compresses native libraries while keeping `resources.arsc` STORED and `extractNativeLibs=true`, producing a signed `Repower-1.9.0-universal.apk` under GitHub's 100 MB raw-file limit (about 84 MB instead of 193 MB). This is what makes the full-APK fallback downloadable by old builds from `raw.githubusercontent.com` without redirects.
+3. Generate the manifest and deltas for every exact installed base APK:
+   `python scripts/build_release_manifest.py --target-apk updates/releases/v1.9.0/Repower-1.9.0-universal.apk --version-code 190 --version-name 1.9.0 --assets-dir updates/releases/v1.9.0 --output updates/release-manifest.json --asset-base-url https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0 --tag v1.9.0 --base 140=path/to/exact-1.4.0.apk ...`
+   Repeat `--base VERSION_CODE=PATH` for every known installed APK. Patches use exact installed-base hashes; large patches (>= 50% of the full APK by default) are omitted so those builds use the smaller compressed full APK.
+4. Run `python scripts/test_delta_patch.py`, then apply each generated `.rpd` with `DeltaPatchSelfTest` and confirm the reconstructed APK's SHA-256 equals the manifest target hash. Verify the target's signature, package name, and version with `apksigner` and `aapt`.
+5. Publish the target APK, every listed `.rpd`, and `update-manifest.json` under `updates/releases/v1.9.0/` on the `main` branch. The manifest's asset URLs intentionally use the legacy `smartlmgpt-create/RepowerVPN` raw path because 1.4–1.8 builds only trust that host/path and GitHub serves it without redirect. Also attach the same files plus `update-manifest.json` to the `v1.9.0` GitHub Release for the release-API fallback.
 
-The generator omits a patch from the manifest if it is not sufficiently smaller than the full APK or exceeds the updater's 128 MiB patch limit. The manifest contains the expected SHA-256 values and file sizes; the app rejects mismatched or oversized assets. Release assets should be immutable after publication because users' installed-base hashes bind each delta to an exact APK.
+The generator omits a patch if it is not sufficiently smaller than the full APK or exceeds the updater's 128 MiB patch limit. The manifest contains expected SHA-256 values and sizes; the app rejects mismatched or oversized assets. Never alter published files afterwards: installed-base hashes bind each delta to an exact APK.
 
 The APK delta updater and separate content-pack manager are available in this build. Users on older builds without those features need a one-time manual APK update. APK installs still require Android's install confirmation.
 
@@ -51,28 +49,26 @@ Commit the pack and generated `manifest.json` to the `main` branch. Keep each ve
 
 # انتشار به‌روزرسانی درون‌برنامه‌ای
 
-نسخهٔ بازسازی‌شدهٔ ۱.۳.۰ (`versionCode` 11) هنگام انتخاب دکمهٔ **بررسی به‌روزرسانی** آخرین GitHub Release را بررسی می‌کند. انتشار باید APK کاملِ امضاشده و فایل `update-manifest.json` داشته باشد و می‌تواند یک یا چند فایل delta با پسوند `.rpd` نیز داشته باشد. به‌روزرسان فقط وقتی delta را می‌گیرد که هم کد نسخه و هم SHA-256 فایل APK پایهٔ نصب‌شده با Manifest مطابقت کند. سپس APK کامل را در دستگاه بازسازی و نام بسته، نسخه، SHA-256 و گواهی امضای آن را با برنامهٔ نصب‌شده بررسی می‌کند و نصب‌کنندهٔ اندروید را باز می‌کند.
+نسخه‌های ۱.۴ تا ۱.۸ از قبل به‌روزرسان بومی را در صفحهٔ تنظیمات WebView دارند. در نسخهٔ ۱.۹.۰ (`versionCode` 190) صفحهٔ تنظیمات Compose مستقیماً همان `DeltaUpdateManager` را صدا می‌زند: دکمهٔ **بررسی به‌روزرسانی** فایل `updates/release-manifest.json` را می‌گیرد، نشان می‌دهد دانلود دلتا است یا APK کامل، پیشرفت را نمایش می‌دهد، در صورت نیاز اجازهٔ نصب از منابع ناشناس را درخواست می‌کند و APK تأییدشده را به `PackageInstaller` اندروید می‌سپارد.
 
-اندروید بستهٔ کامل APK را نصب می‌کند، نه فایل‌های تغییرکرده را به‌تنهایی. delta فقط حجم انتقال شبکه را کم می‌کند و APK کامل در دستگاه بازسازی و نصب می‌شود. کاربر باید اجازهٔ نصب از Repower VPN را فعال کند و نصب را در اندروید تأیید کند. اگر Manifest یا delta سازگار موجود نباشد، APK کامل به‌عنوان جایگزین دریافت می‌شود.
+به‌روزرسان ابتدا Manifest خام مخزن `RepowerVPN/RepowerVPN`، سپس مسیر خام قدیمی `smartlmgpt-create/RepowerVPN` و در نهایت GitHub Releases API را بررسی می‌کند. دلتا فقط وقتی استفاده می‌شود که هم `versionCode` نصب‌شده و هم SHA-256 دقیق APK پایهٔ نصب‌شده با یک ورودی Manifest برابر باشد. APK بازسازی‌شده از نظر نام بسته، نسخه، SHA-256 و گواهی امضای هم‌سان با برنامهٔ نصب‌شده بررسی می‌شود و سپس نصب‌کنندهٔ اندروید باز می‌شود. اگر دلتای سازگار نباشد یا دانلود/اعمال دلتا شکست بخورد، APK کامل تأییدشده دانلود می‌شود.
 
-## انتشار نسخهٔ آینده
+اندروید بستهٔ کامل APK را نصب می‌کند، نه فایل‌های تغییرکرده را به‌تنهایی. delta فقط حجم انتقال شبکه را کم می‌کند و APK کامل در دستگاه بازسازی و نصب می‌شود. کاربر باید اجازهٔ نصب از Repower VPN را فعال کند و نصب را در اندروید تأیید کند.
 
-۱. هر دو مقدار `versionName` و `versionCode` را در `app/AndroidManifest.xml` افزایش دهید. APK را با همان گواهی امضای نسخهٔ نصب‌شده بسازید.
-۲. دقیقاً همان APK امضاشده‌ای را که کاربر نصب کرده به‌عنوان پایهٔ delta نگه دارید. APK با امضای مجدد یا ساخت مجدد، حتی با شماره‌نسخهٔ یکسان، پایهٔ قابل‌جایگزینی نیست.
-۳. برای نمونه، فایل‌های به‌روزرسانی از نسخهٔ ۱.۳.۰ (`versionCode` 11) به ۱.۴.۰ (`versionCode` 12) را بسازید:
+## انتشار به‌روزرسانی ۱.۹.۰
 
-   ```sh
-   python scripts/create_delta_release.py \
-     --base-apk path/to/exact-installed-1.3.0.apk \
-     --target-apk path/to/RepowerVpn-1.4.0.apk \
-     --from-version-code 11 \
-     --version-name 1.4.0 \
-     --version-code 12 \
-     --output-dir path/to/release-assets
-   ```
+فایل‌های آمادهٔ نسخهٔ ۱.۹.۰ در `updates/releases/v1.9.0/` قرار دارند؛ Manifest اصلی در `updates/release-manifest.json` و یک نسخه از آن در `updates/releases/v1.9.0/update-manifest.json` است.
 
-۴. دستور `python scripts/test_delta_patch.py` را اجرا کنید و پیش از انتشار، امضا، نام بسته و نسخهٔ APK مقصد را بررسی کنید.
-۵. APK کامل مقصد و `update-manifest.json` را در GitHub Release بارگذاری کنید. اگر اسکریپت patch را در Manifest قرار داد، فایل `.rpd` با همان نام را هم بارگذاری کنید. APK کامل را همیشه منتشر کنید تا کاربرانی که پایهٔ سازگار ندارند نیز بتوانند به‌روزرسانی کنند.
+۱. APK را با همان گواهی نسخهٔ نصب‌شده بسازید و امضا کنید:
+   `pwsh -ExecutionPolicy Bypass -File .\scripts\Build-Repower-1.9.0-National.ps1 -SkipInstall`
+۲. APK مقصد جهانی را دوباره بسته‌بندی و امضا کنید:
+   `pwsh -ExecutionPolicy Bypass -File .\scripts\Build-Repower-1.9.0-UpdateApk.ps1`
+   این اسکریپت کتابخانه‌های بومی را فشرده می‌کند، `resources.arsc` را STORED و `extractNativeLibs=true` را حفظ می‌کند و `Repower-1.9.0-universal.apk` امضاشده را زیر محدودیت ۱۰۰ مگابایتی فایل خام GitHub می‌سازد (حدود ۸۴ مگابایت به‌جای ۱۹۳ مگابایت). به همین دلیل نسخه‌های قدیمی می‌توانند جایگزین کامل را از `raw.githubusercontent.com` بدون تغییر مسیر دریافت کنند.
+۳. Manifest و دلتاها را برای هر APK پایهٔ نصب‌شدهٔ دقیق بسازید:
+   `python scripts/build_release_manifest.py --target-apk updates/releases/v1.9.0/Repower-1.9.0-universal.apk --version-code 190 --version-name 1.9.0 --assets-dir updates/releases/v1.9.0 --output updates/release-manifest.json --asset-base-url https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0 --tag v1.9.0 --base 140=path/to/exact-1.4.0.apk ...`
+   دستور `--base VERSION_CODE=PATH` را برای هر APK نصب‌شدهٔ شناخته‌شده تکرار کنید. دلتاها به SHA-256 دقیق APK پایه وابسته‌اند؛ دلتاهای بزرگ (به‌طور پیش‌فرض ۵۰٪ یا بیشتر از APK کامل) حذف می‌شوند تا آن دستگاه‌ها از APK کامل فشردهٔ کوچک‌تر استفاده کنند.
+۴. `python scripts/test_delta_patch.py` را اجرا کنید، سپس هر `.rpd` ساخته‌شده را با `DeltaPatchSelfTest` اعمال کنید و مطمئن شوید SHA-256 APK بازسازی‌شده با SHA-256 هدف در Manifest برابر است. امضا، نام بسته و نسخهٔ مقصد را با `apksigner` و `aapt` بررسی کنید.
+۵. APK مقصد، همهٔ فایل‌های `.rpd` فهرست‌شده و `update-manifest.json` را در مسیر `updates/releases/v1.9.0/` روی شاخهٔ `main` منتشر کنید. نشانی فایل‌های Manifest عمداً از مسیر خام قدیمی `smartlmgpt-create/RepowerVPN` استفاده می‌کند، چون نسخه‌های ۱.۴ تا ۱.۸ فقط همان میزبان/مسیر را معتبر می‌دانند و GitHub آن را بدون تغییر مسیر سرو می‌کند. همین فایل‌ها و `update-manifest.json` را برای جایگزین API انتشار به GitHub Release نسخهٔ `v1.9.0` هم پیوست کنید.
 
 اگر delta به‌اندازهٔ کافی از APK کامل کوچک‌تر نباشد یا از سقف ۱۲۸ مگابایتی به‌روزرسان بیشتر باشد، سازنده آن را از Manifest حذف می‌کند. Manifest شامل SHA-256 و اندازهٔ موردانتظار فایل‌هاست و برنامه فایل‌های نامعتبر یا بیش‌ازحد بزرگ را نمی‌پذیرد. پس از انتشار، فایل‌های Release را تغییر ندهید؛ SHA-256 پایه، هر delta را به APK دقیق نصب‌شده پیوند می‌دهد.
 

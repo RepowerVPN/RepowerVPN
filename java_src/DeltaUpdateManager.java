@@ -1,4 +1,4 @@
-package io.polyvpn;
+package io.repower;
 
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -41,13 +41,20 @@ public final class DeltaUpdateManager {
 
     private static final String TAG = "RepowerUpdater";
     private static final String PACKAGE_NAME = "io.repower.vpn";
-    private static final String RAW_MANIFEST_URL =
-            "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/release-manifest.json";
+    // The repository was renamed from smartlmgpt-create/RepowerVPN to
+    // RepowerVPN/RepowerVPN. Installed builds up to 1.8 still fetch the old raw
+    // path (GitHub serves it directly), while new builds prefer the canonical one.
+    private static final String[] RAW_MANIFEST_URLS = new String[] {
+            "https://raw.githubusercontent.com/RepowerVPN/RepowerVPN/main/updates/release-manifest.json",
+            "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/release-manifest.json"
+    };
     private static final String LATEST_MANIFEST_URL =
-            "https://github.com/smartlmgpt-create/RepowerVPN/releases/latest/download/update-manifest.json";
+            "https://github.com/RepowerVPN/RepowerVPN/releases/latest/download/update-manifest.json";
     private static final String RELEASE_API =
-            "https://api.github.com/repos/smartlmgpt-create/RepowerVPN/releases/latest";
+            "https://api.github.com/repos/RepowerVPN/RepowerVPN/releases/latest";
     private static final String RELEASE_PREFIX =
+            "https://github.com/RepowerVPN/RepowerVPN/releases/download/";
+    private static final String LEGACY_RELEASE_PREFIX =
             "https://github.com/smartlmgpt-create/RepowerVPN/releases/download/";
     private static final long MAX_MANIFEST = 256 * 1024;
     private static final long MAX_RELEASE_JSON = 2 * 1024 * 1024;
@@ -57,7 +64,26 @@ public final class DeltaUpdateManager {
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static final AtomicBoolean INSTALL_PENDING = new AtomicBoolean(false);
     private static volatile WeakReference<WebView> webViewRef = new WeakReference<>(null);
+    private static volatile WeakReference<Listener> listenerRef = new WeakReference<>(null);
     private static volatile PendingRelease pendingRelease = null;
+
+    /**
+     * Compose-friendly event sink. Older WebView builds keep using the
+     * __appUpdateAvailable / __appUpdateStatus JavaScript callbacks; the two
+     * channels can both be active without changing the update protocol.
+     */
+    public interface Listener {
+        void onUpdateStatus(String status, String version, int progress);
+        void onUpdateAvailable(String infoJson);
+    }
+
+    public static void setListener(Listener listener) {
+        listenerRef = new WeakReference<>(listener);
+    }
+
+    public static void clearListener(Listener listener) {
+        if (listenerRef.get() == listener) listenerRef = new WeakReference<>(null);
+    }
 
     private static final class PendingRelease {
         final int versionCode;
@@ -88,12 +114,31 @@ public final class DeltaUpdateManager {
 
     private DeltaUpdateManager() {}
 
+    /** Check for an update and report through the registered {@link Listener}. */
+    public static void start(final Activity activity, String vpnState) {
+        if (activity == null) {
+            report("failed", "", 0);
+            return;
+        }
+        webViewRef = new WeakReference<>(null);
+        beginCheck(activity);
+    }
+
+    /** Legacy WebView entry point kept for older UI shells. */
     public static void start(final Activity activity, final WebView webView, String vpnState) {
-        if (activity == null || webView == null || !RUNNING.compareAndSet(false, true)) {
+        if (activity == null || webView == null) {
             report("busy", "", 0);
             return;
         }
         webViewRef = new WeakReference<>(webView);
+        beginCheck(activity);
+    }
+
+    private static void beginCheck(final Activity activity) {
+        if (!RUNNING.compareAndSet(false, true)) {
+            report("busy", "", 0);
+            return;
+        }
         final WeakReference<Activity> activityRef = new WeakReference<>(activity);
         final boolean tunnelFirst = NetworkPolicy.requiresTunnel();
         EXECUTOR.execute(new Runnable() {
@@ -114,13 +159,32 @@ public final class DeltaUpdateManager {
         });
     }
 
+    /** Download the pending release (delta when available, otherwise full APK) and open the installer. */
+    public static void installPending(final Activity activity) {
+        if (activity == null) {
+            report("failed", "", 0);
+            return;
+        }
+        webViewRef = new WeakReference<>(null);
+        beginInstall(activity);
+    }
+
+    /** Legacy WebView entry point kept for older UI shells. */
     public static void installPending(final Activity activity, final WebView webView) {
-        final PendingRelease pending = pendingRelease;
-        if (activity == null || webView == null || pending == null) {
+        if (activity == null || webView == null) {
             report("failed", "", 0);
             return;
         }
         webViewRef = new WeakReference<>(webView);
+        beginInstall(activity);
+    }
+
+    private static void beginInstall(final Activity activity) {
+        final PendingRelease pending = pendingRelease;
+        if (pending == null) {
+            report("failed", "", 0);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
             report("install_permission", pending.versionName, 0);
             final Intent permissionSettings = new Intent(
@@ -170,10 +234,27 @@ public final class DeltaUpdateManager {
         int currentVersionCode = activity.getPackageManager().getPackageInfo(PACKAGE_NAME, 0).versionCode;
 
         String[] resolvedOut = new String[1];
-        JSONObject manifest = getOptionalJson(RAW_MANIFEST_URL, MAX_MANIFEST, tunnelFirst, resolvedOut);
+        JSONObject manifest = null;
+        Exception manifestError = null;
+        for (String rawManifestUrl : RAW_MANIFEST_URLS) {
+            resolvedOut[0] = null;
+            try {
+                manifest = getOptionalJson(rawManifestUrl, MAX_MANIFEST, tunnelFirst, resolvedOut);
+                if (manifest != null) break;
+            } catch (Exception e) {
+                manifestError = e;
+                Log.w(TAG, "Manifest endpoint unavailable: " + rawManifestUrl, e);
+            }
+        }
         String releaseBase = null;
         if (manifest == null) {
-            manifest = getOptionalJson(LATEST_MANIFEST_URL, MAX_MANIFEST, tunnelFirst, resolvedOut);
+            resolvedOut[0] = null;
+            try {
+                manifest = getOptionalJson(LATEST_MANIFEST_URL, MAX_MANIFEST, tunnelFirst, resolvedOut);
+            } catch (Exception e) {
+                manifestError = e;
+                Log.w(TAG, "Latest release manifest unavailable", e);
+            }
             if (manifest != null && resolvedOut[0] != null) {
                 int slash = resolvedOut[0].lastIndexOf('/');
                 if (slash > 0) releaseBase = resolvedOut[0].substring(0, slash + 1);
@@ -268,6 +349,10 @@ public final class DeltaUpdateManager {
         info.put("fullSize", pr.apkSize);
         info.put("notes", pr.notes == null ? "" : pr.notes);
         report("available", pr.versionName, 0);
+        final Listener listener = listenerRef.get();
+        if (listener != null) {
+            listener.onUpdateAvailable(info.toString());
+        }
         final WebView webView = webViewRef.get();
         if (webView == null) return;
         final String script = "window.__appUpdateAvailable&&window.__appUpdateAvailable("
@@ -473,7 +558,7 @@ public final class DeltaUpdateManager {
                         output.write(buffer, 0, count);
                         if (total > 0) {
                             int progress = (int) Math.min(100, written * 100 / total);
-                            if (progress >= previousProgress + 5) {
+                            if (progress >= previousProgress + 2) {
                                 report(state, versionName, progress);
                                 previousProgress = progress;
                             }
@@ -535,10 +620,15 @@ public final class DeltaUpdateManager {
         URL url = new URL(address);
         String host = url.getHost() == null ? "" : url.getHost().toLowerCase(Locale.US);
         String path = url.getPath() == null ? "" : url.getPath();
+        boolean repoPath = path.startsWith("/RepowerVPN/RepowerVPN/")
+                || path.startsWith("/smartlmgpt-create/RepowerVPN/");
+        boolean apiRepoPath = path.startsWith("/repos/RepowerVPN/RepowerVPN/")
+                || path.startsWith("/repos/smartlmgpt-create/RepowerVPN/")
+                || path.startsWith("/repositories/1481654867/");
         boolean trusted = "https".equalsIgnoreCase(url.getProtocol()) && (
-                ("github.com".equals(host) && path.startsWith("/smartlmgpt-create/RepowerVPN/"))
-                || ("api.github.com".equals(host) && path.startsWith("/repos/smartlmgpt-create/RepowerVPN/"))
-                || ("raw.githubusercontent.com".equals(host) && path.startsWith("/smartlmgpt-create/RepowerVPN/"))
+                ("github.com".equals(host) && repoPath)
+                || ("api.github.com".equals(host) && apiRepoPath)
+                || ("raw.githubusercontent.com".equals(host) && repoPath)
                 || "objects.githubusercontent.com".equals(host)
                 || "release-assets.githubusercontent.com".equals(host)
                 || "github-releases.githubusercontent.com".equals(host));
@@ -585,7 +675,9 @@ public final class DeltaUpdateManager {
 
     private static String assetUrl(JSONObject asset) throws Exception {
         String address = asset.optString("browser_download_url", "");
-        if (!address.startsWith(RELEASE_PREFIX)) throw new IOException("invalid GitHub release asset URL");
+        if (!address.startsWith(RELEASE_PREFIX) && !address.startsWith(LEGACY_RELEASE_PREFIX)) {
+            throw new IOException("invalid GitHub release asset URL");
+        }
         return address;
     }
 
@@ -655,11 +747,18 @@ public final class DeltaUpdateManager {
     }
 
     private static void report(String status, String version, int progress) {
+        final String safeStatus = status == null ? "failed" : status;
+        final String safeVersion = version == null ? "" : version;
+        final int safeProgress = Math.max(0, Math.min(100, progress));
+        final Listener listener = listenerRef.get();
+        if (listener != null) {
+            listener.onUpdateStatus(safeStatus, safeVersion, safeProgress);
+        }
         final WebView webView = webViewRef.get();
         if (webView == null) return;
         final String script = "window.__appUpdateStatus&&window.__appUpdateStatus("
-                + JSONObject.quote(status) + "," + JSONObject.quote(version == null ? "" : version)
-                + "," + Math.max(0, Math.min(100, progress)) + ")";
+                + JSONObject.quote(safeStatus) + "," + JSONObject.quote(safeVersion)
+                + "," + safeProgress + ")";
         webView.post(new Runnable() {
             @Override
             public void run() {

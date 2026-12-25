@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "packageName": "io.repower.vpn",
+  "versionName": "1.9.0",
+  "versionCode": 190,
+  "apk": {
+    "name": "Repower-1.9.0-universal.apk",
+    "sha256": "877712e57efc95ef2e9c95cd4cccae1be5dbef1589e1c0a8fed0b434202c9a1b",
+    "size": 88140387,
+    "url": "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0/Repower-1.9.0-universal.apk"
+  },
+  "patches": [
+    {
+      "fromVersionCode": 15,
+      "baseSha256": "2c05f7e6bf3b8966292575e6b9b823a7137fa6c82dc4f2addbd8123d0e0d14d7",
+      "name": "Repower-1.9.0-universal-from-15-2c05f7e6bf3b.rpd",
+      "sha256": "54994b7591f75f4be1aed6172d3c35e74fa33574c72e5d299c4739a326b41203",
+      "size": 37402129,
+      "url": "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0/Repower-1.9.0-universal-from-15-2c05f7e6bf3b.rpd"
+    },
+    {
+      "fromVersionCode": 140,
+      "baseSha256": "76953ac859c82d09eaf85b451281fa9845ab5669e08e70e1a93d5e3cdafbb670",
+      "name": "Repower-1.9.0-universal-from-140-76953ac859c8.rpd",
+      "sha256": "9802a0d5facadb4bc033598741a9d7cdb85beee5bb5eadc346df3b985bf7ad1f",
+      "size": 29173906,
+      "url": "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0/Repower-1.9.0-universal-from-140-76953ac859c8.rpd"
+    },
+    {
+      "fromVersionCode": 140,
+      "baseSha256": "ed2464cce187bc70ea326f65a1797b10c002da427919d801d4f19fd16ae1ad51",
+      "name": "Repower-1.9.0-universal-from-140-ed2464cce187.rpd",
+      "sha256": "ff503fa420a0fc5af66c6a9e328957cc6f468f9fd7e6b9aaabdf722b04634669",
+      "size": 29173906,
+      "url": "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0/Repower-1.9.0-universal-from-140-ed2464cce187.rpd"
+    },
+    {
+      "fromVersionCode": 150,
+      "baseSha256": "9704e75753f50dd524213c5df4bf3bb56d29fa3415e1c808812f70a576a9fb6b",
+      "name": "Repower-1.9.0-universal-from-150-9704e75753f5.rpd",
+      "sha256": "c85e34293ae6062e8f96c23524895db550ece5967f1efbbf1a79a2fc9c064d75",
+      "size": 25195640,
+      "url": "https://raw.githubusercontent.com/smartlmgpt-create/RepowerVPN/main/updates/releases/v1.9.0/Repower-1.9.0-universal-from-150-9704e75753f5.rpd"
+    }
+  ],
+  "tag": "v1.9.0",
+  "notes": "Repower VPN 1.9.0: in-app update with delta/full APK, verified signature and Android installer handoff."
+}

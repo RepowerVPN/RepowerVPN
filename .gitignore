@@ -1,4 +1,5 @@
 *.apk
+!updates/releases/**/*.apk
 *.log
 *.tmp
 libs/geckoview-extracted/

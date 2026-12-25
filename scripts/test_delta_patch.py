@@ -64,7 +64,7 @@ def main():
         )
         subprocess.run(
             [
-                "java", "-cp", str(classes), "io.polyvpn.DeltaPatchSelfTest",
+                "java", "-cp", str(classes), "io.repower.DeltaPatchSelfTest",
                 str(base_path), str(patch_path), str(output_path), str(len(target)),
             ],
             check=True,
@@ -78,7 +78,7 @@ def main():
         truncated_patch.write_bytes(patch_path.read_bytes()[:-1])
         failed = subprocess.run(
             [
-                "java", "-cp", str(classes), "io.polyvpn.DeltaPatchSelfTest",
+                "java", "-cp", str(classes), "io.repower.DeltaPatchSelfTest",
                 str(base_path), str(truncated_patch), str(output_path), str(len(target)),
             ],
             capture_output=True,

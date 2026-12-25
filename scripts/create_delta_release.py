@@ -10,8 +10,8 @@ import struct
 import zlib
 
 BLOCK_SIZE = 16 * 1024
-INDEX_STRIDE = 4 * 1024
-LOCAL_SEARCH_WINDOW = 256 * 1024
+ANCHOR_SIZE = 64
+ANCHOR_STRIDE = 256
 MAX_PATCH_RATIO = 0.90
 MAX_PATCH_SIZE = 128 * 1024 * 1024
 MAX_APK_SIZE = 256 * 1024 * 1024
@@ -30,33 +30,39 @@ def apk_sha256(path):
     return digest.hexdigest()
 
 
-def block_index(data, size):
+def anchor_index(data):
+    """
+    Index short anchors at a fixed stride over the base APK.
+
+    A target 16 KiB block can start at any byte offset in the base (for example a
+    native .so compressed stream living at a different ZIP offset), so hashing
+    whole blocks at fixed base offsets misses most matches. Instead hash a 64-byte
+    window every ANCHOR_STRIDE bytes; trying all ANCHOR_STRIDE relative offsets in
+    each target block guarantees that one window lines up with an indexed base
+    anchor regardless of alignment.
+    """
     index = {}
-    if size <= 0 or len(data) < size:
-        return index
-    offsets = range(0, len(data) - size + 1, INDEX_STRIDE)
-    for offset in offsets:
-        index.setdefault(sha256(data[offset:offset + size]), []).append(offset)
-    final_offset = len(data) - size
-    if final_offset % INDEX_STRIDE:
-        index.setdefault(sha256(data[final_offset:]), []).append(final_offset)
+    limit = len(data) - ANCHOR_SIZE + 1
+    for offset in range(0, limit, ANCHOR_STRIDE):
+        digest = hashlib.sha256(data[offset:offset + ANCHOR_SIZE]).digest()
+        index.setdefault(digest, offset)
     return index
 
 
-def matching_offset(old, block, index, same_offset):
-    if same_offset <= len(old) - len(block) and old[same_offset:same_offset + len(block)] == block:
+def matching_offset(old, block, anchors, same_offset):
+    size = len(block)
+    old_limit = len(old) - size
+    if 0 <= same_offset <= old_limit and old[same_offset:same_offset + size] == block:
         return same_offset
-    for offset in index.get(sha256(block), ()):
-        if old[offset:offset + len(block)] == block:
-            return offset
-    anchor = block[:64]
-    search_start = max(0, same_offset - LOCAL_SEARCH_WINDOW)
-    search_end = min(len(old) - len(anchor) + 1, same_offset + LOCAL_SEARCH_WINDOW + 1)
-    offset = old.find(anchor, search_start, search_end)
-    while offset >= 0:
-        if old[offset:offset + len(block)] == block:
-            return offset
-        offset = old.find(anchor, offset + 1, search_end)
+    if size >= ANCHOR_SIZE:
+        max_shift = min(ANCHOR_STRIDE, size - ANCHOR_SIZE + 1)
+        for shift in range(max_shift):
+            digest = hashlib.sha256(block[shift:shift + ANCHOR_SIZE]).digest()
+            base_offset = anchors.get(digest)
+            if base_offset is not None and base_offset >= shift:
+                offset = base_offset - shift
+                if offset <= old_limit and old[offset:offset + size] == block:
+                    return offset
     return None
 
 
@@ -72,18 +78,14 @@ def write_delta(old_path, new_path, patch_path):
     if not old or not new:
         raise ValueError("base and target APKs must not be empty")
 
-    tail_size = len(new) % BLOCK_SIZE
-    indexes = {BLOCK_SIZE: block_index(old, BLOCK_SIZE)}
-    if tail_size:
-        indexes[tail_size] = block_index(old, tail_size)
-
+    anchors = anchor_index(old)
     command_count = math.ceil(len(new) / BLOCK_SIZE)
     with open(patch_path, "wb") as patch:
         patch.write(b"RPD1")
         patch.write(struct.pack(">QQII", len(old), len(new), BLOCK_SIZE, command_count))
         for start in range(0, len(new), BLOCK_SIZE):
             block = new[start:start + BLOCK_SIZE]
-            offset = matching_offset(old, block, indexes[len(block)], start)
+            offset = matching_offset(old, block, anchors, start)
             if offset is not None:
                 patch.write(b"\x00")
                 patch.write(struct.pack(">QI", offset, len(block)))
